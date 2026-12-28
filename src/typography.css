@@ -1,0 +1,47 @@
+/* Keep body copy comfortably readable across desktop and mobile layouts. */
+body { font-size: 16px; }
+p, .nav-links button, .nav-signin, .text-link, .learn-link,
+.faq-item > button, .footer-links button, .footer-contact,
+.footer-bottom button, .footer-bottom, .contact-form label,
+.contact-form input, .contact-form textarea, .info-hero > p,
+.info-card p, .contact-card em, .contact-card strong,
+.hero-copy, .section-heading > p, .center-heading > p,
+.security-copy > p, .usecase-grid p, .faq-item > p,
+.step-card > p, .cta-band p, .dashboard-top p,
+.dashboard-note p, .dashboard-note > button,
+.app-heading > p, .aside-card > p, .aside-tip p,
+.access-card > p, .result-modal > p {
+  font-size: max(15px, 1em);
+}
+.section-kicker, .eyebrow, .trust-strip > span, .use-tag,
+.stat-label, .field-label, .form-disclaimer, .input-label,
+.privacy-note, .aside-check, .footer-links > div > span,
+.security-points small, .security-points strong,
+.hero-proof strong, .hero-proof small, .table-card th,
+.table-card td, .secret-name strong, .secret-name small,
+.status-pill, .contact-card small, .contact-form > p,
+.select-wrap, .select-wrap select, .toggle-row strong,
+.toggle-row small, .type-tabs button, .result-link > span,
+.result-link button, .modal-dashboard, .access-expiry,
+.consumed-note, .vault-card > p, .vault-meta,
+.vault-encryption strong, .vault-encryption small,
+.float-chip strong, .float-chip small, .secure-link,
+.footer-status, .footer-links p {
+  font-size: max(13px, 1em);
+}
+.button { font-size: 15px; min-height: 46px; }
+.hero h1 { font-size: clamp(48px, 5.5vw, 70px); }
+.section h2, .center-heading h2, .faq-intro h2 { font-size: clamp(36px, 4vw, 44px); }
+.step-card h3, .usecase-grid h3 { font-size: 19px; }
+.info-card h2 { font-size: 21px; }
+.app-heading h1 { font-size: clamp(40px, 5vw, 52px); }
+.dashboard-top h1 { font-size: clamp(34px, 4vw, 44px); }
+.faq-item > button { min-height: 58px; }
+.contact-card { min-height: 120px; }
+@media (max-width: 680px) {
+  .hero h1 { font-size: clamp(42px, 11vw, 54px); }
+  .section h2, .center-heading h2, .faq-intro h2 { font-size: 35px; }
+  .button { font-size: 15px; min-height: 46px; }
+  .nav-links button, .nav-signin { font-size: 16px; }
+  .table-card td, .table-card th { font-size: 13px; }
+}
