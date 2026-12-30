@@ -1,4 +1,45 @@
 node_modules/
 dist/
+.vite/
 *.log
 .DS_Store
+
+# Local environment values; keep only dummy templates in Git.
+.env
+.env.*
+!.env.example
+
+# Private keys, certificates, and local credential bundles.
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.cert
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+credentials*.json
+service-account*.json
+.npmrc
+.netrc
+.pypirc
+
+# Local database files and backups (Prisma migration .sql files remain trackable).
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+*.bak
+*.sql.gz
+*.sql.backup
+*.backup.sql
+*_backup.sql
+*_dump.sql
+/db-backups/
+
+# Generated Prisma client.
+backend/src/generated/prisma/
