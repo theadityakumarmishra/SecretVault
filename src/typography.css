@@ -11,7 +11,7 @@ p, .nav-links button, .nav-signin, .text-link, .learn-link,
 .dashboard-note p, .dashboard-note > button,
 .app-heading > p, .aside-card > p, .aside-tip p,
 .access-card > p, .result-modal > p {
-  font-size: max(15px, 1em);
+  font-size: max(17px, 1em);
 }
 .section-kicker, .eyebrow, .trust-strip > span, .use-tag,
 .stat-label, .field-label, .form-disclaimer, .input-label,
@@ -27,7 +27,7 @@ p, .nav-links button, .nav-signin, .text-link, .learn-link,
 .vault-encryption strong, .vault-encryption small,
 .float-chip strong, .float-chip small, .secure-link,
 .footer-status, .footer-links p {
-  font-size: max(13px, 1em);
+  font-size: max(14px, 1em);
 }
 .button { font-size: 15px; min-height: 46px; }
 .hero h1 { font-size: clamp(48px, 5.5vw, 70px); }
@@ -45,3 +45,12 @@ p, .nav-links button, .nav-signin, .text-link, .learn-link,
   .nav-links button, .nav-signin { font-size: 16px; }
   .table-card td, .table-card th { font-size: 13px; }
 }
+
+@media (max-width: 680px) { p, .nav-links button, .nav-signin, .text-link, .learn-link, .faq-item > button, .footer-links button, .footer-contact, .footer-bottom button, .footer-bottom, .contact-form label, .contact-form input, .contact-form textarea, .info-hero > p, .info-card p, .contact-card em, .contact-card strong, .hero-copy, .section-heading > p, .center-heading > p, .security-copy > p, .usecase-grid p, .faq-item > p, .step-card > p, .cta-band p, .dashboard-top p, .dashboard-note p, .dashboard-note > button, .app-heading > p, .aside-card > p, .aside-tip p, .access-card > p, .result-modal > p { font-size: max(16px, 1em); line-height: 1.65; } }
+
+/* Raise the remaining compact labels and helper copy to a readable size. */
+small,.section-kicker,.eyebrow,.tiny-label,.trust-strip>span,.use-tag,.stat-label,.field-label,.form-disclaimer,.input-label,.privacy-note,.aside-check,.footer-links>div>span,.security-points small,.security-points strong,.hero-proof strong,.hero-proof small,.table-card th,.table-card td,.secret-name strong,.secret-name small,.status-pill,.contact-card small,.contact-form>p,.select-wrap,.toggle-row strong,.toggle-row small,.result-link>span,.result-link button,.modal-dashboard,.access-expiry,.consumed-note,.vault-card>p,.vault-meta,.vault-encryption strong,.vault-encryption small,.float-chip strong,.float-chip small,.secure-link,.footer-status,.footer-links p,.auth-legal,.auth-notice,.auth-switch,.auth-forgot,.auth-form label,.auth-feature,.stat-card small,.proof-rating span{font-size:max(14px,1em)}
+.auth-legal,.auth-switch,.auth-forgot,.auth-notice{line-height:1.55}.hero-proof strong,.hero-proof small{line-height:1.45}.table-card th{letter-spacing:.06em}.vault-card>p,.vault-encryption small,.float-chip small{line-height:1.4}@media(max-width:680px){.vault-meta{flex-wrap:wrap;gap:8px 12px}.vault-encryption{gap:7px}.float-chip{max-width:calc(100vw - 40px)}.hero-proof{row-gap:12px}.trust-strip>span{line-height:1.5}.footer-links p{line-height:1.6}.auth-legal{max-width:34ch;margin-left:auto;margin-right:auto}}
+
+/* Final footer overrides: target each footer region after component rules. */
+.footer-brand>p,.footer-brand .footer-contact,.footer-links>div>button,.footer-links>div>p,.footer-links>div>span,.footer-bottom>span,.footer-bottom>div>button,.footer-bottom .footer-status{font-size:16px;line-height:1.6}.footer-links>div>span{font-size:14px;letter-spacing:.08em}.footer-bottom>span,.footer-bottom>div>button,.footer-bottom .footer-status{font-size:14px;line-height:1.5}@media(max-width:680px){.footer-brand>p,.footer-brand .footer-contact,.footer-links>div>button,.footer-links>div>p{font-size:15px;line-height:1.6}.footer-links>div>span{font-size:13px}.footer-bottom>span,.footer-bottom>div>button,.footer-bottom .footer-status{font-size:13px;line-height:1.5}.footer-links>div{min-width:0}.footer-links>div>p{overflow-wrap:anywhere}}
