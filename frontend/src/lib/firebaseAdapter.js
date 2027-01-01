@@ -22,6 +22,19 @@ const config = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
   databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL,
 };
+function normalizePublicOrigin(value) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  const candidate = value.trim();
+  try {
+    const url = new URL(/^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+
+const configuredShareOrigin = normalizePublicOrigin(import.meta.env.VITE_PUBLIC_APP_URL)
+  || normalizePublicOrigin(__SV_PUBLIC_PRODUCTION_URL__);
 
 const requiredConfig = ['apiKey', 'authDomain', 'projectId', 'appId'];
 const configReady = requiredConfig.every(key => typeof config[key] === 'string' && config[key].trim() && !config[key].startsWith('your-'));
@@ -134,7 +147,8 @@ async function createShareRecord(user, record, payload, sharePassword) {
   record.updatedAt = new Date().toISOString();
   await set(ref(getFirebaseDatabase(), `users/${user.uid}/secrets/${record.id}`), record);
   const keyPart = sharePassword ? '' : `#k=${encodeURIComponent(toBase64(shareKey))}`;
-  return `${window.location.origin}/s/${token}${keyPart}`;
+  const shareOrigin = configuredShareOrigin || window.location.origin;
+  return `${shareOrigin}/s/${token}${keyPart}`;
 }
 
 function toAppUser(user) {

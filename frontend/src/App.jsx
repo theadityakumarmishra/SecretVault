@@ -142,13 +142,8 @@ function App() {
   };
 
   const openSecretDetails = async (secret, editing = false) => {
-    try {
-      const details = await vault.getSecret(secret.id);
-      setSelectedSecret(details);
-      setSelectedSecretEditing(editing);
-    } catch (error) {
-      setSecretsError(error?.message || 'Secret details could not be loaded.');
-    }
+    setSelectedSecret(secret);
+    setSelectedSecretEditing(editing);
   };
 
   const updateSecret = async (id, changes) => {
