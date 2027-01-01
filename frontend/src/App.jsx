@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowDownRight, ArrowRight, ArrowUpRight, Check, CheckCircle2, ChevronDown, CircleHelp, Clock3, Copy, Eye, EyeOff, FileText, Fingerprint, Github, Globe2, KeyRound, LockKeyhole, Mail, Menu, MoreHorizontal, Phone, Plus, Shield, ShieldCheck, Sparkles, TimerReset, Trash2, X, Zap } from 'lucide-react';
 
 import * as vault from './lib/firebaseAdapter.js';
@@ -208,7 +208,7 @@ function App() {
 
     {view === 'create' && authChecked && user && <CreateSecretPage onSubmit={createSecret} createError={createError} navigate={navigate} />}
 
-    {view === 'auth' && <AuthPage mode={authMode} setMode={mode => navigate(mode)} navigate={navigate} onSignupComplete={() => navigate('login')} onAuthenticated={onAuthenticated}/ >}
+    {view === 'auth' && <AuthPage mode={authMode} setMode={mode => navigate(mode)} navigate={navigate} onAuthenticated={onAuthenticated}/ >}
 
 
 
@@ -225,6 +225,26 @@ function getAppPath() {
   return window.location.protocol === 'file:'
     ? decodeURIComponent(window.location.hash.slice(1) || '/')
     : window.location.pathname;
+}
+function authErrorMessage(error, fallback) {
+  if (error?.code === 'auth/email-already-in-use') {
+    return 'An account already exists for this email. If it is not verified yet, use “Resend verification link”; otherwise log in.';
+  }
+  if (error?.code === 'auth/email-not-verified') {
+    return 'Please verify your email using the link sent after signup. You can request a fresh link below.';
+  }
+  if (error?.code === 'auth/unauthorized-domain') {
+    return window.location.protocol === 'file:'
+      ? 'Firebase login does not work from a file. Start SecretVault with Start-SecretVault.cmd and use http://localhost:5173/.'
+      : `Firebase does not allow this domain (${window.location.hostname}). Add it under Firebase Authentication → Settings → Authorized domains.`;
+  }
+  if (error?.code === 'auth/api-key-not-valid.-please-pass-a-valid-api-key.') {
+    return 'Firebase rejected the API key. Check frontend/.env.local and restart the local frontend.';
+  }
+  if (error?.code === 'auth/operation-not-allowed') {
+    return 'Enable this sign-in method under Firebase Authentication → Sign-in method.';
+  }
+  return error?.message || fallback;
 }
 function setAppPath(path, replace = false) {
   const nextUrl = window.location.protocol === 'file:'
@@ -409,43 +429,36 @@ function SecretDetailsModal({ secret, editing, onClose, onReveal, onSave, onDele
   return <div className="modal-backdrop" onClick={onClose}><section className="result-modal secret-modal" role="dialog" aria-modal="true" aria-label={editMode ? 'Edit secret' : 'Secret details'} onClick={event => event.stopPropagation()}><button type="button" className="modal-close" onClick={onClose} aria-label="Close"><X size={18}/></button>{editMode ? <><span className="section-kicker">EDIT SECRET</span><h2>Update your<br/><span>secret details.</span></h2><form className="secret-edit-form" onSubmit={save}><label className="input-label" htmlFor="edit-secret-title">Secret title</label><input id="edit-secret-title" className="text-input" value={title} maxLength={120} onChange={event => setTitle(event.target.value)} required/><label className="input-label" htmlFor="edit-secret-description">Description</label><textarea id="edit-secret-description" className="secret-textarea" rows="3" value={description} maxLength={1000} onChange={event => setDescription(event.target.value)}/><label className="input-label" htmlFor="edit-secret-expiry">Expiry (clear for Never Expire)</label><input id="edit-secret-expiry" className="text-input" type="datetime-local" value={expiresAt} onChange={event => setExpiresAt(event.target.value)}/><Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</Button></form></> : <><span className="section-kicker">SECRET DETAILS</span><h2>{secret.title}</h2><p className="secret-detail-type">{secret.type} · {secret.status}</p><p>{secret.description || 'No description added.'}</p><div className="secret-reveal-box"><strong>{secret.fileName || 'Secret value'}</strong><code>{revealedValue || '••••••••••••••••'}</code><Button type="button" variant="secondary" disabled={busy || secret.status === 'Expired'} onClick={() => revealedValue ? setRevealedValue('') : reveal()}>{busy ? 'Checking…' : revealedValue ? 'Hide value' : secret.type === 'File' ? 'Download file' : 'Reveal value'}</Button></div><p className="secret-detail-dates">Created {new Date(secret.createdAt).toLocaleString()} · Expires {secret.expiresAt ? new Date(secret.expiresAt).toLocaleString() : 'Never'}</p><div className="secret-detail-actions"><Button type="button" variant="secondary" onClick={() => setEditMode(true)}>Edit</Button><Button type="button" variant="secondary" onClick={() => onDelete(secret.id)}>Delete</Button></div></>}{error && <p className="create-error" role="alert">{error}</p>}</section></div>;
 }
 
-function AuthPage({ mode, setMode, navigate, onAuthenticated, onSignupComplete }) {
+function AuthPage({ mode, setMode, navigate, onAuthenticated }) {
   const [notice, setNotice] = useState('');
   const [noticeType, setNoticeType] = useState('success');
   const [loading, setLoading] = useState(false);
   const [signupSucceeded, setSignupSucceeded] = useState(false);
   const [resetMode, setResetMode] = useState(false);
-  const [resetStage, setResetStage] = useState('request');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const formRef = useRef(null);
   const signup = mode === 'signup';
   useEffect(() => {
     setNotice('');
     setSignupSucceeded(false);
     setResetMode(false);
-    setResetStage('request');
+    setNeedsVerification(false);
   }, [mode]);
   const submit = async event => {
     event.preventDefault();
     const form = event.currentTarget;
     setNotice('');
     setNoticeType('error');
+    setNeedsVerification(false);
     setLoading(true);
     try {
       if (resetMode) {
         const identifier = form.elements.identifier.value;
-        if (resetStage === 'request') {
-          await vault.requestPasswordReset(identifier, 'email');
-          setResetStage('verify');
-          setNoticeType('success');
-          setNotice('If Firebase password recovery is configured, a reset email will be sent.');
-        } else {
-          await vault.resetPassword({ identifier, channel: 'email', code: form.elements.code.value, password: form.elements.password.value });
-          setResetMode(false);
-          setResetStage('request');
-          setNoticeType('success');
-          setNotice('Password updated. Please log in.');
-        }
+        await vault.requestPasswordReset(identifier);
+        setNoticeType('success');
+        setNotice('If an account exists for that email, Firebase has sent a password reset link.');
         return;
       }
       const identifier = form.elements.identifier.value;
@@ -458,15 +471,33 @@ function AuthPage({ mode, setMode, navigate, onAuthenticated, onSignupComplete }
         await vault.signup({ name: form.elements.fullName.value, identifier, channel: 'email', password });
         setSignupSucceeded(true);
         setNoticeType('success');
-        setNotice('Account created. Firebase needs to be connected to finish signup.');
-        window.setTimeout(onSignupComplete, 900);
+        setNotice('Verification link sent. Open the email and verify this address before logging in.');
       } else {
         const authenticatedUser = await vault.login({ identifier, channel: 'email', password });
         onAuthenticated(authenticatedUser);
       }
     } catch (error) {
       setNoticeType('error');
-      setNotice(error?.message || 'Firebase is not connected yet.');
+      setNeedsVerification(error?.code === 'auth/email-not-verified' || error?.code === 'auth/email-already-in-use');
+      setNotice(authErrorMessage(error, 'Firebase sign-in could not be completed.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+  const resendVerification = async () => {
+    const form = formRef.current;
+    const identifier = form?.elements.identifier?.value;
+    const password = form?.elements.password?.value;
+    setNotice('');
+    setNoticeType('error');
+    setLoading(true);
+    try {
+      await vault.resendVerificationEmail({ identifier, password });
+      setNeedsVerification(false);
+      setNoticeType('success');
+      setNotice('A fresh verification link has been sent to your email.');
+    } catch (error) {
+      setNotice(authErrorMessage(error, 'Could not resend the verification email.'));
     } finally {
       setLoading(false);
     }
@@ -479,7 +510,7 @@ function AuthPage({ mode, setMode, navigate, onAuthenticated, onSignupComplete }
       const authenticatedUser = await vault.loginWithGoogle();
       onAuthenticated(authenticatedUser);
     } catch (error) {
-      setNotice(error?.message || 'Google sign-in is not connected yet.');
+      setNotice(authErrorMessage(error, 'Google sign-in could not be completed.'));
     } finally {
       setLoading(false);
     }
@@ -491,27 +522,24 @@ function AuthPage({ mode, setMode, navigate, onAuthenticated, onSignupComplete }
       <div className="auth-brand"><Brand onClick={() => navigate('home')}/></div>
       <span className="section-kicker">{resetMode ? 'PASSWORD RECOVERY' : signup ? 'CREATE YOUR ACCOUNT' : 'WELCOME BACK'}</span>
       <h1>{resetMode ? 'Reset your password.' : signup ? 'Create your account.' : 'Sign in to SecretVault.'}</h1>
-      <p>{resetMode ? resetStage === 'request' ? 'Enter your account email to receive a one-time reset code.' : 'Enter the code we sent and choose a new password.' : signup ? 'Save and manage the secrets you share.' : 'Sign in securely with your email address.'}</p>
-      <form className="auth-form" onSubmit={submit}>
+      <p>{resetMode ? 'Enter your account email and Firebase will send a secure password reset link.' : signup ? 'Save and manage the secrets you share.' : 'Sign in securely with your email address.'}</p>
+      {window.location.protocol === 'file:' && <p className="auth-notice auth-notice-error" role="status">This page was opened as a file. Firebase sign-in needs the local website address: http://localhost:5173/</p>}
+      <form className="auth-form" ref={formRef} onSubmit={submit}>
         {signup && <label>Full name<input name="fullName" autoComplete="name" required placeholder="Your name"/></label>}
         <label>{resetMode ? 'Registered email address' : 'Email address'}
           <input name="identifier" type="email" autoComplete={signup || resetMode ? 'email' : 'username'} required placeholder={resetMode ? 'Enter your registered email address' : 'you@example.com'}/>
         </label>
-        {resetMode && resetStage === 'verify' && <>
-          <label>6-digit verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required placeholder="000000"/></label>
-          {passwordField('password', 'New password', 'new-password', showPassword, setShowPassword)}
-          {passwordField('confirmPassword', 'Confirm new password', 'new-password', showConfirmPassword, setShowConfirmPassword)}
-        </>}
         {!resetMode && <>
           {passwordField('password', 'Password', signup ? 'new-password' : 'current-password', showPassword, setShowPassword)}
           {signup && passwordField('confirmPassword', 'Confirm password', 'new-password', showConfirmPassword, setShowConfirmPassword)}
         </>}
         {!signup && !resetMode && <button type="button" className="auth-forgot" onClick={() => { setResetMode(true); setResetStage('request'); setNotice(''); }}>Forgot password?</button>}
-        <Button type="submit" className="auth-submit" disabled={loading || (signup && signupSucceeded)}>{loading ? 'Please wait…' : resetMode ? resetStage === 'request' ? 'Send reset code' : 'Change password' : signup ? 'Create account' : 'Login'} {!loading && <ArrowRight size={16}/>}</Button>
+        <Button type="submit" className="auth-submit" disabled={loading || (signup && signupSucceeded)}>{loading ? 'Please wait…' : resetMode ? 'Send reset link' : signup ? 'Create account' : 'Login'} {!loading && <ArrowRight size={16}/>}</Button>
+        {(needsVerification || signupSucceeded) && <button type="button" className="auth-forgot" disabled={loading} onClick={resendVerification}>Resend verification link</button>}
         {notice && <p className={`auth-notice auth-notice-${noticeType}`} role="status">{notice}</p>}
       </form>
       {!resetMode && <><div className="auth-provider-divider"><span>or</span></div><button type="button" className="auth-google-button" onClick={continueWithGoogle} disabled={loading}><GoogleMark/>Continue with Google</button></>}
-      {resetMode ? <div className="auth-switch"><button onClick={() => { if (resetStage === 'verify') setResetStage('request'); else setResetMode(false); setNotice(''); }}>{resetStage === 'verify' ? '← Send another code' : '← Back to login'}</button></div> : <div className="auth-switch">{signup ? 'Already have an account?' : 'New to SecretVault?'} <button onClick={() => setMode(signup ? 'login' : 'signup')}>{signup ? 'Login' : 'Sign up'}</button></div>}
+      {resetMode ? <div className="auth-switch"><button onClick={() => { setResetMode(false); setNotice(''); }}>← Back to login</button></div> : <div className="auth-switch">{signup ? 'Already have an account?' : 'New to SecretVault?'} <button onClick={() => setMode(signup ? 'login' : 'signup')}>{signup ? 'Login' : 'Sign up'}</button></div>}
       <small className="auth-legal">By continuing, you agree to use SecretVault responsibly.</small>
     </section>
     <aside className="auth-aside"><div className="auth-aside-icon"><ShieldCheck size={24}/></div><span className="section-kicker">PRIVATE BY DESIGN</span><h2>Your workspace,<br/><span>kept simple.</span></h2><p>Keep track of the temporary links you create and manage access from one place.</p><div className="auth-feature"><Check size={15}/> See active and expired links</div><div className="auth-feature"><Check size={15}/> Revoke a link when needed</div><div className="auth-feature"><Check size={15}/> Keep your workspace organized</div></aside>
