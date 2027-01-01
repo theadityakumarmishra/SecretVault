@@ -108,7 +108,7 @@ async function createShareRecord(user, record, payload, sharePassword) {
   let passwordSalt = null;
   if (sharePassword) {
     passwordSalt = toBase64(randomBytes(16));
-    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(sharePassword), 'PBKDF2', false, ['deriveKey']);
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(sharePassword), 'PBKDF2', false, ['deriveBits']);
     shareKey = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: fromBase64(passwordSalt), iterations: 250000, hash: 'SHA-256' }, material, 256));
   } else shareKey = randomBytes(32);
   const sealed = await encryptJson(payload, shareKey);
