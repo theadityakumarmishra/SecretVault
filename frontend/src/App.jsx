@@ -1,39 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowDownRight, ArrowRight, ArrowUpRight, Check, CheckCircle2, ChevronDown, CircleHelp, Clock3, Copy, Eye, EyeOff, FileText, Fingerprint, Github, Globe2, KeyRound, LockKeyhole, Mail, Menu, MoreHorizontal, Phone, Plus, Shield, ShieldCheck, Sparkles, TimerReset, Trash2, X, Zap } from 'lucide-react';
 
-const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-const apiFetch = (path, options) => fetch(`${apiBaseUrl}${path}`, options);
-
-function Brand({ onClick }) { return <a href="#home" className="brand" onClick={onClick}><span className="brand-mark"><LockKeyhole size={18} strokeWidth={2.2}/></span><span>secret<span className="brand-light">vault</span></span></a>; }
-function Button({ children, variant = 'primary', onClick, className = '', type = 'button', disabled = false }) { return <button type={type} onClick={onClick} disabled={disabled} className={`button button-${variant} ${className}`}>{children}</button>; }
-function toLocalDateTimeInput(value) { const date = new Date(value); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
-
-async function getCsrfToken() {
-  const response = await apiFetch('/api/auth/csrf', { credentials: 'include' });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok || !payload.csrfToken) throw new Error('Security check could not start. Refresh and try again.');
-  return payload.csrfToken;
-}
-
-async function sendProtectedRequest(url, method, body) {
-  const csrfToken = await getCsrfToken();
-  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
-  const response = await apiFetch(url, {
-    method,
-    credentials: 'include',
-    headers: { ...(isFormData ? {} : { 'Content-Type': 'application/json' }), 'X-CSRF-Token': csrfToken },
-    ...(body === undefined ? {} : { body: isFormData ? body : JSON.stringify(body) }),
-  });
-  const payload = response.status === 204 ? {} : await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.message || 'The request could not be completed.');
-  return payload;
-}
+import * as vault from './lib/firebaseAdapter.js';
 
 function App() {
-  const [view, setView] = useState(() => routeFromPath(window.location.pathname));
+  const [view, setView] = useState('home');
   const [user, setUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [secrets, setSecrets] = useState([]);
   const [secretsLoading, setSecretsLoading] = useState(false);
   const [secretsError, setSecretsError] = useState('');
@@ -46,17 +21,15 @@ function App() {
   const [faqOpen, setFaqOpen] = useState(0);
   const [accessState, setAccessState] = useState('locked');
   const [showSecret, setShowSecret] = useState(false);
-  const [authMode, setAuthMode] = useState(() => ['/signup','/create'].includes(window.location.pathname) ? 'signup' : 'login');
+  const [authMode, setAuthMode] = useState('login');
 
   const loadSecrets = useCallback(async () => {
     setSecretsLoading(true);
     try {
-      const response = await apiFetch('/api/secrets', { credentials: 'include' });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.message || 'Saved secrets could not be loaded.');
-      setSecrets(payload.secrets || []);
+      const payload = await vault.listSecrets();
+      setSecrets(payload || []);
       setSecretsError('');
-      return payload.secrets || [];
+      return payload || [];
     } catch (error) {
       setSecretsError(error?.message || 'Saved secrets could not be loaded.');
       return null;
@@ -75,9 +48,8 @@ function App() {
 
   useEffect(() => {
     let active = true;
-    apiFetch('/api/auth/me', { credentials: 'include' })
-      .then(response => response.ok ? response.json() : null)
-      .then(payload => { if (active && payload?.user) setUser(payload.user); })
+    vault.getCurrentUser()
+      .then(currentUser => { if (active && currentUser) setUser(currentUser); })
       .catch(() => {})
       .finally(() => { if (active) setAuthChecked(true); });
     return () => { active = false; };
@@ -86,18 +58,26 @@ function App() {
   useEffect(() => {
     if (!authChecked) return;
     const syncRoute = () => {
-      const route = routeFromPath(window.location.pathname);
-      if (['dashboard', 'create'].includes(route) && !user) {
+      const currentPath = getAppPath();
+      const route = routeFromPath(currentPath);
+      if (route === 'auth') {
+        setAuthMode(currentPath === '/signup' ? 'signup' : 'login');
+        setView('auth');
+      } else if (['dashboard', 'create'].includes(route) && !user) {
         setAuthMode(route === 'create' ? 'signup' : 'login');
         setView('auth');
-        window.history.replaceState({}, '', route === 'create' ? '/signup' : '/login');
+        setAppPath(route === 'create' ? '/signup' : '/login', true);
       } else {
         setView(route);
       }
     };
     window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
     syncRoute();
-    return () => window.removeEventListener('popstate', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
   }, [authChecked, user]);
 
   const navigate = (next) => {
@@ -105,14 +85,15 @@ function App() {
     if (next === 'create' && !user) next = 'signup';
     const path = next === 'home' ? '/' : next === 'access' ? `/s/${Math.random().toString(36).slice(2, 10)}` : `/${next}`;
     if (next === 'login' || next === 'signup') { setAuthMode(next); setView('auth'); } else setView(next);
-    window.history.pushState({}, '', path);
+    setAppPath(path);
     setMobileOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const logout = async () => {
+    setAccountMenuOpen(false);
     try {
-      await sendProtectedRequest('/api/auth/logout', 'POST');
+      await vault.logout();
       setUser(null);
       navigate('login');
     } catch {
@@ -123,25 +104,16 @@ function App() {
 
   const onAuthenticated = (authenticatedUser) => {
     setUser(authenticatedUser);
+    setAccountMenuOpen(false);
     setView('dashboard');
     setMobileOpen(false);
-    window.history.pushState({}, '', '/dashboard');
+    setAppPath('/dashboard');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const createSecret = async secret => {
     setCreateError('');
     try {
-      let body = { title: secret.title, type: secret.type, secretValue: secret.secretValue, description: secret.description, expiresAt: secret.expiresAt };
-      if (secret.file) {
-        body = new FormData();
-        body.append('title', secret.title);
-        body.append('type', secret.type);
-        body.append('description', secret.description || '');
-        if (secret.expiresAt) body.append('expiresAt', secret.expiresAt);
-        body.append('file', secret.file, secret.file.name);
-      }
-      if (secret.sharePassword) body instanceof FormData ? body.append('sharePassword', secret.sharePassword) : body.sharePassword = secret.sharePassword;
-      const payload = await sendProtectedRequest('/api/secrets', 'POST', body);
+      const payload = await vault.createSecret(secret);
       setSecretNotice('Secret saved securely.');
       await loadSecrets();
       return payload;
@@ -153,29 +125,26 @@ function App() {
 
   const createOrRefreshShareLink = async id => {
     try {
-      const payload = await sendProtectedRequest(`/api/secrets/${encodeURIComponent(id)}/share`, 'POST');
+      const payload = await vault.createShareLink(id);
       await loadSecrets();
       setShareLink(payload.shareUrl);
     } catch (error) { setSecretsError(error?.message || 'Share link could not be created.'); }
   };
 
   const revokeShareLink = async id => {
-    await sendProtectedRequest(`/api/secrets/${encodeURIComponent(id)}/share/revoke`, 'POST');
+    await vault.revokeShareLink(id);
     setSecretNotice('Share link revoked.');
     await loadSecrets();
   };
 
   const revealSecret = async id => {
-    const payload = await sendProtectedRequest(`/api/secrets/${encodeURIComponent(id)}/reveal`, 'POST');
-    return payload;
+    return vault.revealSecret(id);
   };
 
   const openSecretDetails = async (secret, editing = false) => {
     try {
-      const response = await apiFetch(`/api/secrets/${encodeURIComponent(secret.id)}`, { credentials: 'include' });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.message || 'Secret details could not be loaded.');
-      setSelectedSecret(payload.secret);
+      const details = await vault.getSecret(secret.id);
+      setSelectedSecret(details);
       setSelectedSecretEditing(editing);
     } catch (error) {
       setSecretsError(error?.message || 'Secret details could not be loaded.');
@@ -184,7 +153,7 @@ function App() {
 
   const updateSecret = async (id, changes) => {
     try {
-      const payload = await sendProtectedRequest(`/api/secrets/${encodeURIComponent(id)}`, 'PATCH', changes);
+      const payload = await vault.updateSecret(id, changes);
       setSecretNotice('Secret details updated.');
       setSelectedSecretEditing(false);
       await loadSecrets();
@@ -197,7 +166,7 @@ function App() {
   const deleteSecret = async id => {
     if (!window.confirm('Delete this secret permanently?')) return;
     try {
-      await sendProtectedRequest(`/api/secrets/${encodeURIComponent(id)}`, 'DELETE');
+      await vault.deleteSecret(id);
       setSelectedSecret(null);
       setSecretNotice('Secret deleted.');
       await loadSecrets();
@@ -206,7 +175,7 @@ function App() {
     }
   };
 
-  const Header = () => <header className="topbar"><div className="nav-wrap"><Brand onClick={() => navigate('home')} /><nav className={`nav-links ${mobileOpen ? 'nav-open' : ''}`}><button onClick={() => navigate('how')}>How it works</button><button onClick={() => navigate('security')}>Security</button><button onClick={() => navigate('use-cases')}>Use cases</button><button onClick={() => navigate('faq')}>FAQ</button><button onClick={() => navigate('contact')}>Contact us</button>{user && <button className="nav-text" onClick={() => navigate('dashboard')}>Dashboard</button>}</nav><div className="nav-actions">{user ? <button className="nav-signin" onClick={logout}>Log out</button> : <><button className="nav-signin" onClick={() => navigate('login')}>Login</button><Button onClick={() => navigate('signup')}>Sign up <ArrowRight size={15}/></Button></>}</div><button className="mobile-toggle" aria-label="Toggle menu" onClick={() => setMobileOpen(!mobileOpen)}>{mobileOpen ? <X/> : <Menu/>}</button></div></header>;
+  const Header = () => <header className="topbar"><div className="nav-wrap"><Brand onClick={() => navigate('home')} /><nav className={`nav-links ${mobileOpen ? 'nav-open' : ''}`}><button onClick={() => navigate('how')}>How it works</button><button onClick={() => navigate('security')}>Security</button><button onClick={() => navigate('use-cases')}>Use cases</button><button onClick={() => navigate('faq')}>FAQ</button><button onClick={() => navigate('contact')}>Contact us</button>{user && <button className="nav-text" onClick={() => navigate('dashboard')}>Dashboard</button>}</nav><div className="nav-actions">{user ? <div className="account-menu"><button className="account-trigger" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen(open => !open)}><span>{user.loginIdentifier || user.email || user.phone}</span><ChevronDown size={16}/></button>{accountMenuOpen && <div className="account-menu-panel" role="menu"><small>Signed in with</small><strong>{user.loginIdentifier || user.email || user.phone}</strong><button role="menuitem" onClick={logout}>Log out</button></div>}</div> : <><button className="nav-signin" onClick={() => navigate('login')}>Login</button><Button onClick={() => navigate('signup')}>Sign up <ArrowRight size={15}/></Button></>}</div><button className="mobile-toggle" aria-label="Toggle menu" onClick={() => setMobileOpen(!mobileOpen)}>{mobileOpen ? <X/> : <Menu/>}</button></div></header>;
 
   return <>{view !== 'access' && <Header />}
     {view === 'home' && <>
@@ -245,13 +214,24 @@ function App() {
 
     {view === 'dashboard' && authChecked && user && <DashboardPage user={user} secrets={secrets} loading={secretsLoading} error={secretsError} notice={secretNotice} onCreate={() => navigate('create')} onView={secret => openSecretDetails(secret)} onEdit={secret => openSecretDetails(secret, true)} onDelete={deleteSecret} onShare={createOrRefreshShareLink} onRevoke={revokeShareLink} />}
 
-    {view === 'access' && <SharedSecretPage token={decodeURIComponent(window.location.pathname.split('/')[2] || '')} />}
+    {view === 'access' && <SharedSecretPage token={decodeURIComponent(getAppPath().split('/')[2] || '')} />}
     {selectedSecret && <SecretDetailsModal key={selectedSecret.id} secret={selectedSecret} editing={selectedSecretEditing} onClose={() => setSelectedSecret(null)} onReveal={revealSecret} onSave={updateSecret} onDelete={deleteSecret}/>}
     {shareLink && <ShareLinkModal url={shareLink} onClose={() => setShareLink('')} />}
     <Toast />
   </>;
 }
 
+function getAppPath() {
+  return window.location.protocol === 'file:'
+    ? decodeURIComponent(window.location.hash.slice(1) || '/')
+    : window.location.pathname;
+}
+function setAppPath(path, replace = false) {
+  const nextUrl = window.location.protocol === 'file:'
+    ? `${window.location.pathname}${window.location.search}${path === '/' ? '' : `#${path}`}`
+    : path;
+  window.history[replace ? 'replaceState' : 'pushState']({}, '', nextUrl);
+}
 function routeFromPath(path) { if (path.startsWith('/s/')) return 'access'; const route = path.replace(/^\/+|\/+$/g, ''); return ['create','dashboard','how','security','use-cases','faq','contact'].includes(route) ? route : ['login','signup'].includes(route) ? 'auth' : 'home'; }
 function DashboardPage({ user, secrets, loading, error, notice, onCreate, onView, onEdit, onDelete, onShare, onRevoke }) {
   const activeCount = secrets.filter(secret => secret.status === 'Active').length;
@@ -340,13 +320,7 @@ function SharedSecretPage({ token }) {
     setLoading(true);
     setError('');
     try {
-      const response = await apiFetch(`/api/public/secrets/${encodeURIComponent(token)}/open`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(enteredPassword ? { password: enteredPassword } : {}),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (response.status === 401 && payload.passwordRequired) { setNeedsPassword(true); if (enteredPassword) setError(payload.message); return; }
-      if (!response.ok) throw new Error(payload.message || 'This share link is no longer available.');
+      const payload = await vault.openShareLink(token, enteredPassword);
       if (payload.fileBase64) {
         const bytes = Uint8Array.from(atob(payload.fileBase64), character => character.charCodeAt(0));
         const url = URL.createObjectURL(new Blob([bytes], { type: payload.file?.mimeType || 'application/octet-stream' }));
@@ -355,10 +329,9 @@ function SharedSecretPage({ token }) {
         setFileMimeType(payload.file?.mimeType || 'application/octet-stream');
       } else setSecretValue(payload.secretValue || '');
       setOpened(true);
-    } catch (failure) { setError(failure?.message || 'This share link is unavailable.'); }
+    } catch (failure) { setError(failure?.message || 'Connect Firebase to enable shared links.'); }
     finally { setLoading(false); }
   };
-
   useEffect(() => { if (!token) setError('This share link is invalid.'); }, [token]);
   useEffect(() => () => { if (filePreviewUrl) URL.revokeObjectURL(filePreviewUrl); }, [filePreviewUrl]);
 
@@ -372,7 +345,7 @@ function SharedSecretPage({ token }) {
     const anchor = document.createElement('a'); anchor.href = filePreviewUrl; anchor.download = fileName || 'shared-secret-file'; document.body.appendChild(anchor); anchor.click(); anchor.remove();
   };
 
-  return <main className="access-page"><section className="access-card"><Brand onClick={() => { window.location.href = '/'; }}/>{opened ? <><span className="access-art"><Check size={25}/></span><span className="section-kicker">SHARED SECRET</span><h1>Your secret is<br/><span>ready to view.</span></h1>{filePreviewUrl ? <><p className="shared-file-name">{fileName}</p>{fileMimeType.startsWith('image/') ? <img className="shared-file-image" src={filePreviewUrl} alt={fileName}/> : fileMimeType === 'application/pdf' ? <iframe className="shared-file-frame" src={filePreviewUrl} title={`Preview of ${fileName}`}/> : fileMimeType.startsWith('text/') ? <iframe className="shared-file-frame" src={filePreviewUrl} title={`Preview of ${fileName}`}/> : <p className="secret-file-help">Preview is not available for this file type. You can still download it.</p>}<Button type="button" onClick={downloadFile}><ArrowDown size={15}/> Download file</Button></> : <><pre className="shared-secret-value">{secretValue}</pre><Button type="button" variant="secondary" onClick={copySecret}><Copy size={15}/>{copied ? 'Copied' : 'Copy secret'}</Button></>}<p>Anyone with this share link can access it until the secret expires or the owner revokes the link.</p></> : <><span className="access-art"><LockKeyhole size={25}/></span><span className="section-kicker">PRIVATE LINK</span><h1>Someone shared<br/><span>a secret with you.</span></h1><p>{needsPassword ? 'Enter the separate share password to open this secret.' : 'Open the link to view the shared secret.'}</p>{needsPassword ? <form className="share-open-form" onSubmit={event => { event.preventDefault(); openLink(password); }}><label className="input-label" htmlFor="shared-password">Share password</label><input id="shared-password" className="text-input" type="password" value={password} onChange={event => setPassword(event.target.value)} required autoComplete="current-password" placeholder="Enter the password shared with you"/><Button type="submit" disabled={loading}>{loading ? 'Opening…' : 'Open secret'} <Eye size={15}/></Button></form> : <Button type="button" disabled={loading || Boolean(error)} onClick={() => openLink('')}>{loading ? 'Opening…' : 'Open secret'} <Eye size={15}/></Button>}</>}{error && <p className="create-error" role="alert">{error}</p>}</section></main>;
+  return <main className="access-page"><section className="access-card"><Brand onClick={() => setAppPath('/')}/>{opened ? <><span className="access-art"><Check size={25}/></span><span className="section-kicker">SHARED SECRET</span><h1>Your secret is<br/><span>ready to view.</span></h1>{filePreviewUrl ? <><p className="shared-file-name">{fileName}</p>{fileMimeType.startsWith('image/') ? <img className="shared-file-image" src={filePreviewUrl} alt={fileName}/> : fileMimeType === 'application/pdf' ? <iframe className="shared-file-frame" src={filePreviewUrl} title={`Preview of ${fileName}`}/> : fileMimeType.startsWith('text/') ? <iframe className="shared-file-frame" src={filePreviewUrl} title={`Preview of ${fileName}`}/> : <p className="secret-file-help">Preview is not available for this file type. You can still download it.</p>}<Button type="button" onClick={downloadFile}><ArrowDown size={15}/> Download file</Button></> : <><pre className="shared-secret-value">{secretValue}</pre><Button type="button" variant="secondary" onClick={copySecret}><Copy size={15}/>{copied ? 'Copied' : 'Copy secret'}</Button></>}<p>Anyone with this share link can access it until the secret expires or the owner revokes the link.</p></> : <><span className="access-art"><LockKeyhole size={25}/></span><span className="section-kicker">PRIVATE LINK</span><h1>Someone shared<br/><span>a secret with you.</span></h1><p>{needsPassword ? 'Enter the separate share password to open this secret.' : 'Open the link to view the shared secret.'}</p>{needsPassword ? <form className="share-open-form" onSubmit={event => { event.preventDefault(); openLink(password); }}><label className="input-label" htmlFor="shared-password">Share password</label><input id="shared-password" className="text-input" type="password" value={password} onChange={event => setPassword(event.target.value)} required autoComplete="current-password" placeholder="Enter the password shared with you"/><Button type="submit" disabled={loading}>{loading ? 'Opening…' : 'Open secret'} <Eye size={15}/></Button></form> : <Button type="button" disabled={loading || Boolean(error)} onClick={() => openLink('')}>{loading ? 'Opening…' : 'Open secret'} <Eye size={15}/></Button>}</>}{error && <p className="create-error" role="alert">{error}</p>}</section></main>;
 }
 
 function ShareLinkModal({ url, onClose }) {
@@ -442,83 +415,107 @@ function AuthPage({ mode, setMode, navigate, onAuthenticated, onSignupComplete }
   const [loading, setLoading] = useState(false);
   const [signupSucceeded, setSignupSucceeded] = useState(false);
   const [resetMode, setResetMode] = useState(false);
+  const [resetStage, setResetStage] = useState('request');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const signup = mode === 'signup';
   useEffect(() => {
     setNotice('');
     setSignupSucceeded(false);
     setResetMode(false);
+    setResetStage('request');
   }, [mode]);
   const submit = async event => {
     event.preventDefault();
     const form = event.currentTarget;
     setNotice('');
-    if (resetMode) { setNoticeType('success'); setNotice('Password recovery will be available after its backend is added.'); return; }
-    if (!signup) {
-      setLoading(true);
-      try {
-        const csrfResponse = await apiFetch('/api/auth/csrf', { credentials: 'include' });
-        const csrfPayload = await csrfResponse.json().catch(() => ({}));
-        if (!csrfResponse.ok || !csrfPayload.csrfToken) throw new Error('Security token unavailable');
-        const response = await apiFetch('/api/auth/login', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfPayload.csrfToken },
-          body: JSON.stringify({ email: form.elements.email.value, password: form.elements.password.value }),
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          const detail = payload.errors?.[0]?.message;
-          setNoticeType('error');
-          setNotice(detail ? `${payload.message || 'Login failed.'} ${detail}` : payload.message || 'Login failed. Please try again.');
-          return;
-        }
-        onAuthenticated(payload.user);
-      } catch {
-        setNoticeType('error');
-        setNotice('Could not reach the login server. Please try again.');
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-    if (form.elements.password.value !== form.elements.confirmPassword.value) {
-      setNoticeType('error');
-      setNotice('Passwords do not match. Please check both fields.');
-      return;
-    }
-
+    setNoticeType('error');
     setLoading(true);
-    setNoticeType('success');
     try {
-      const response = await apiFetch('/api/auth/signup', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fullName: form.elements.fullName.value,
-          email: form.elements.email.value,
-          password: form.elements.password.value,
-          confirmPassword: form.elements.confirmPassword.value,
-        }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const detail = payload.errors?.[0]?.message;
-        setNoticeType('error');
-        setNotice(detail ? `${payload.message || 'Signup failed.'} ${detail}` : payload.message || 'Signup failed. Please try again.');
+      if (resetMode) {
+        const identifier = form.elements.identifier.value;
+        if (resetStage === 'request') {
+          await vault.requestPasswordReset(identifier, 'email');
+          setResetStage('verify');
+          setNoticeType('success');
+          setNotice('If Firebase password recovery is configured, a reset email will be sent.');
+        } else {
+          await vault.resetPassword({ identifier, channel: 'email', code: form.elements.code.value, password: form.elements.password.value });
+          setResetMode(false);
+          setResetStage('request');
+          setNoticeType('success');
+          setNotice('Password updated. Please log in.');
+        }
         return;
       }
-      setSignupSucceeded(true);
-      setNotice(payload.message || 'Account created successfully. Please log in.');
-      window.setTimeout(onSignupComplete, 900);
-    } catch {
+      const identifier = form.elements.identifier.value;
+      const password = form.elements.password.value;
+      if (signup) {
+        if (password !== form.elements.confirmPassword.value) {
+          setNotice('Passwords do not match. Please check both fields.');
+          return;
+        }
+        await vault.signup({ name: form.elements.fullName.value, identifier, channel: 'email', password });
+        setSignupSucceeded(true);
+        setNoticeType('success');
+        setNotice('Account created. Firebase needs to be connected to finish signup.');
+        window.setTimeout(onSignupComplete, 900);
+      } else {
+        const authenticatedUser = await vault.login({ identifier, channel: 'email', password });
+        onAuthenticated(authenticatedUser);
+      }
+    } catch (error) {
       setNoticeType('error');
-      setNotice('Could not reach the signup server. Start the backend and make sure PostgreSQL is connected.');
+      setNotice(error?.message || 'Firebase is not connected yet.');
     } finally {
       setLoading(false);
     }
   };
-  return <main className="auth-page"><section className="auth-panel"><button className="back-link" onClick={() => navigate('home')}>← Back to home</button><div className="auth-brand"><Brand onClick={() => navigate('home')}/></div><span className="section-kicker">{resetMode ? 'PASSWORD RECOVERY' : signup ? 'CREATE YOUR ACCOUNT' : 'WELCOME BACK'}</span><h1>{resetMode ? 'Reset your password.' : signup ? 'Create your account.' : 'Sign in to SecretVault.'}</h1><p>{resetMode ? 'Enter the email address for your account and we’ll prepare reset instructions.' : signup ? 'Save and manage the secrets you share.' : 'Access your workspace and manage your shared secrets.'}</p><form className="auth-form" onSubmit={submit}>{!resetMode && signup && <label>Full name<input name="fullName" autoComplete="name" required placeholder="Your name"/></label>}<label>Email address<input name="email" type="email" autoComplete="email" required placeholder="you@example.com"/></label>{!resetMode && <><label>Password<input name="password" type="password" autoComplete={signup ? 'new-password' : 'current-password'} minLength={signup ? '10' : '1'} required placeholder="At least 10 characters, upper/lowercase, number and symbol"/></label>{signup && <label>Confirm password<input name="confirmPassword" type="password" autoComplete="new-password" minLength="10" required placeholder="Re-enter your password"/></label>}</>}{!signup && !resetMode && <button type="button" className="auth-forgot" onClick={() => { setResetMode(true); setNotice(''); }}>Forgot password?</button>}<Button type="submit" className="auth-submit" disabled={loading || (signup && signupSucceeded)}>{loading ? (signup ? 'Creating account…' : 'Logging in…') : resetMode ? 'Send reset instructions' : signup ? 'Create account' : 'Login'} {!loading && <ArrowRight size={16}/>}</Button>{notice && <p className={`auth-notice auth-notice-${noticeType}`} role="status">{notice}</p>}</form>{resetMode ? <div className="auth-switch"><button onClick={() => { setResetMode(false); setNotice(''); }}>← Back to login</button></div> : <div className="auth-switch">{signup ? 'Already have an account?' : 'New to SecretVault?'} <button onClick={() => setMode(signup ? 'login' : 'signup')}>{signup ? 'Login' : 'Sign up'}</button></div>}<small className="auth-legal">By continuing, you agree to use SecretVault responsibly.</small></section><aside className="auth-aside"><div className="auth-aside-icon"><ShieldCheck size={24}/></div><span className="section-kicker">PRIVATE BY DESIGN</span><h2>Your workspace,<br/><span>kept simple.</span></h2><p>Keep track of the temporary links you create and manage access from one place.</p><div className="auth-feature"><Check size={15}/> See active and expired links</div><div className="auth-feature"><Check size={15}/> Revoke a link when needed</div><div className="auth-feature"><Check size={15}/> Keep your workspace organized</div></aside></main>;
+  const continueWithGoogle = async () => {
+    setNotice('');
+    setNoticeType('error');
+    setLoading(true);
+    try {
+      const authenticatedUser = await vault.loginWithGoogle();
+      onAuthenticated(authenticatedUser);
+    } catch (error) {
+      setNotice(error?.message || 'Google sign-in is not connected yet.');
+    } finally {
+      setLoading(false);
+    }
+  };
+  const passwordField = (name, label, autoComplete, show, toggle) => <label>{label}<span className="auth-password-wrap"><input name={name} type={show ? 'text' : 'password'} autoComplete={autoComplete} required placeholder="Enter your password"/><button type="button" className="auth-password-toggle" onClick={() => toggle(value => !value)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? <EyeOff size={18}/> : <Eye size={18}/>}</button></span></label>;
+  return <main className="auth-page">
+    <section className="auth-panel">
+      <button className="back-link" onClick={() => navigate('home')}>← Back to home</button>
+      <div className="auth-brand"><Brand onClick={() => navigate('home')}/></div>
+      <span className="section-kicker">{resetMode ? 'PASSWORD RECOVERY' : signup ? 'CREATE YOUR ACCOUNT' : 'WELCOME BACK'}</span>
+      <h1>{resetMode ? 'Reset your password.' : signup ? 'Create your account.' : 'Sign in to SecretVault.'}</h1>
+      <p>{resetMode ? resetStage === 'request' ? 'Enter your account email to receive a one-time reset code.' : 'Enter the code we sent and choose a new password.' : signup ? 'Save and manage the secrets you share.' : 'Sign in securely with your email address.'}</p>
+      <form className="auth-form" onSubmit={submit}>
+        {signup && <label>Full name<input name="fullName" autoComplete="name" required placeholder="Your name"/></label>}
+        <label>{resetMode ? 'Registered email address' : 'Email address'}
+          <input name="identifier" type="email" autoComplete={signup || resetMode ? 'email' : 'username'} required placeholder={resetMode ? 'Enter your registered email address' : 'you@example.com'}/>
+        </label>
+        {resetMode && resetStage === 'verify' && <>
+          <label>6-digit verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required placeholder="000000"/></label>
+          {passwordField('password', 'New password', 'new-password', showPassword, setShowPassword)}
+          {passwordField('confirmPassword', 'Confirm new password', 'new-password', showConfirmPassword, setShowConfirmPassword)}
+        </>}
+        {!resetMode && <>
+          {passwordField('password', 'Password', signup ? 'new-password' : 'current-password', showPassword, setShowPassword)}
+          {signup && passwordField('confirmPassword', 'Confirm password', 'new-password', showConfirmPassword, setShowConfirmPassword)}
+        </>}
+        {!signup && !resetMode && <button type="button" className="auth-forgot" onClick={() => { setResetMode(true); setResetStage('request'); setNotice(''); }}>Forgot password?</button>}
+        <Button type="submit" className="auth-submit" disabled={loading || (signup && signupSucceeded)}>{loading ? 'Please wait…' : resetMode ? resetStage === 'request' ? 'Send reset code' : 'Change password' : signup ? 'Create account' : 'Login'} {!loading && <ArrowRight size={16}/>}</Button>
+        {notice && <p className={`auth-notice auth-notice-${noticeType}`} role="status">{notice}</p>}
+      </form>
+      {!resetMode && <><div className="auth-provider-divider"><span>or</span></div><button type="button" className="auth-google-button" onClick={continueWithGoogle} disabled={loading}><GoogleMark/>Continue with Google</button></>}
+      {resetMode ? <div className="auth-switch"><button onClick={() => { if (resetStage === 'verify') setResetStage('request'); else setResetMode(false); setNotice(''); }}>{resetStage === 'verify' ? '← Send another code' : '← Back to login'}</button></div> : <div className="auth-switch">{signup ? 'Already have an account?' : 'New to SecretVault?'} <button onClick={() => setMode(signup ? 'login' : 'signup')}>{signup ? 'Login' : 'Sign up'}</button></div>}
+      <small className="auth-legal">By continuing, you agree to use SecretVault responsibly.</small>
+    </section>
+    <aside className="auth-aside"><div className="auth-aside-icon"><ShieldCheck size={24}/></div><span className="section-kicker">PRIVATE BY DESIGN</span><h2>Your workspace,<br/><span>kept simple.</span></h2><p>Keep track of the temporary links you create and manage access from one place.</p><div className="auth-feature"><Check size={15}/> See active and expired links</div><div className="auth-feature"><Check size={15}/> Revoke a link when needed</div><div className="auth-feature"><Check size={15}/> Keep your workspace organized</div></aside>
+  </main>;
 }
 function InfoPage({ view, navigate, faqOpen, setFaqOpen, authenticated }) {
   const pageData = {
@@ -544,9 +541,19 @@ function InfoPage({ view, navigate, faqOpen, setFaqOpen, authenticated }) {
     <div className="info-bottom"><div><ShieldCheck size={19}/><span><strong>Share thoughtfully</strong><small>Temporary links reduce persistence; they can’t prevent copying after a secret is revealed.</small></span></div></div>
   </main><Footer navigate={navigate} authenticated={authenticated}/></>;
 }
+function GoogleMark() { return <svg aria-hidden="true" viewBox="0 0 48 48" width="20" height="20"><path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.9 6.1-15Z"/><path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3A20 20 0 0 0 24 44Z"/><path fill="#FBBC05" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.3H5.8a20 20 0 0 0 0 17.8l6.8-5.3Z"/><path fill="#EA4335" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6.1 29.5 4 24 4A20 20 0 0 0 5.8 15.1l6.8 5.3C14.2 15.6 18.7 12 24 12Z"/></svg>; }
 function InfoCard({ n, title, text, icon }) { return <article className="info-card"><div className="info-card-top">{n && <span>{n}</span>}<i>{icon}</i></div><h2>{title}</h2><p>{text}</p></article>; }
 function SlidersIcon() { return <span className="tiny-sliders">☷</span>; }
 function Footer({ navigate, authenticated }) { return <footer className="footer"><div className="footer-main"><div className="footer-brand"><Brand onClick={() => navigate('home')}/><p>Good things don’t always need to stick around. Share the sensitive stuff, then let it go.</p><button className="footer-contact" onClick={() => navigate('contact')}>Contact us <ArrowUpRight size={14}/></button></div><div className="footer-links"><div><span>EXPLORE</span><button onClick={() => navigate('how')}>How it works</button><button onClick={() => navigate('security')}>Security</button><button onClick={() => navigate('use-cases')}>Use cases</button><button onClick={() => navigate('faq')}>FAQ</button></div><div><span>YOUR SPACE</span>{authenticated && <button onClick={() => navigate('dashboard')}>Your dashboard</button>}<button onClick={() => navigate('contact')}>Contact us</button></div><div><span>A NOTE ON PRIVACY</span><p>We believe the best place for a secret is somewhere it won’t stay forever.</p></div></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} SecretVault. Made with care for the things you keep close.</span><div><button onClick={() => navigate('security')}>Privacy</button><button onClick={() => navigate('faq')}>Terms</button><span className="footer-status"><i/> SecretVault demo</span></div></div></footer>; }
+function Button({ children, onClick, type = 'button', variant = 'primary', className = '', disabled = false, ...props }) {
+  const variantClass = variant === 'secondary' ? 'button-secondary' : 'button-primary';
+  return <button type={type} className={`button ${variantClass} ${className}`.trim()} onClick={onClick} disabled={disabled} {...props}>{children}</button>;
+}
+
+function Brand({ onClick }) {
+  return <button type="button" className="brand" onClick={onClick} aria-label="SecretVault home"><span className="brand-mark"><LockKeyhole size={17}/></span><span>SecretVault</span></button>;
+}
+
 function Toast() { return null; }
 
 export default App;
