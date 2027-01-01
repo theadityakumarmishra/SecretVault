@@ -59,7 +59,9 @@ const randomBytes = length => crypto.getRandomValues(new Uint8Array(length));
 const makeId = () => toBase64(randomBytes(24)).replace(/[+/=]/g, char => ({ '+': '-', '/': '_', '=': '' })[char]);
 
 async function encryptJson(value, keyBytes) {
-  const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt']);
+  const key = keyBytes?.type === 'secret' && keyBytes?.algorithm?.name === 'AES-GCM'
+    ? keyBytes
+    : await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt']);
   const iv = randomBytes(12);
   const plaintext = new TextEncoder().encode(JSON.stringify(value));
   const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
@@ -67,7 +69,9 @@ async function encryptJson(value, keyBytes) {
 }
 
 async function decryptJson(record, keyBytes) {
-  const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['decrypt']);
+  const key = keyBytes?.type === 'secret' && keyBytes?.algorithm?.name === 'AES-GCM'
+    ? keyBytes
+    : await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['decrypt']);
   const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(record.iv) }, key, fromBase64(record.ciphertext));
   return JSON.parse(new TextDecoder().decode(plaintext));
 }
@@ -108,8 +112,8 @@ async function createShareRecord(user, record, payload, sharePassword) {
   let passwordSalt = null;
   if (sharePassword) {
     passwordSalt = toBase64(randomBytes(16));
-    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(sharePassword), 'PBKDF2', false, ['deriveBits']);
-    shareKey = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: fromBase64(passwordSalt), iterations: 250000, hash: 'SHA-256' }, material, 256));
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(sharePassword), 'PBKDF2', false, ['deriveKey']);
+    shareKey = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: fromBase64(passwordSalt), iterations: 250000, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
   } else shareKey = randomBytes(32);
   const sealed = await encryptJson(payload, shareKey);
   const share = {
@@ -346,8 +350,8 @@ export async function openShareLink(token, password = '') {
   let keyBytes;
   if (share.passwordProtected) {
     if (!password) return { passwordRequired: true };
-    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
-    keyBytes = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: fromBase64(share.passwordSalt), iterations: 250000, hash: 'SHA-256' }, material, 256));
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    keyBytes = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: fromBase64(share.passwordSalt), iterations: 250000, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   } else {
     const key = new URLSearchParams(window.location.hash.slice(1)).get('k');
     if (!key) throw new Error('This link is missing its decryption key. Copy the complete share link and try again.');
