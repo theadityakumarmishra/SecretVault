@@ -221,6 +221,12 @@ function getAppPath() {
     ? decodeURIComponent(window.location.hash.slice(1) || '/')
     : window.location.pathname;
 }
+function toLocalDateTimeInput(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 16);
+}
 function authErrorMessage(error, fallback) {
   if (error?.code === 'auth/email-already-in-use') {
     return 'An account already exists for this email. If it is not verified yet, use “Resend verification link”; otherwise log in.';
