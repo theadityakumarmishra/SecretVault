@@ -15,10 +15,10 @@ if not exist "frontend\node_modules\firebase\app\package.json" (
   if errorlevel 1 goto failed
 )
 
-echo Starting SecretVault on http://localhost:5173/
+echo Starting SecretVault on http://127.0.0.1:5173/
 start "SecretVault Vite server" /D "%~dp0" cmd /k npm run dev
 timeout /t 3 /nobreak >nul
-start "" "http://localhost:5173/"
+start "" "http://127.0.0.1:5173/"
 goto finished
 
 :failed

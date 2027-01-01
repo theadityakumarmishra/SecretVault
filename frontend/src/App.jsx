@@ -175,7 +175,7 @@ function App() {
     }
   };
 
-  const Header = () => <header className="topbar"><div className="nav-wrap"><Brand onClick={() => navigate('home')} /><nav className={`nav-links ${mobileOpen ? 'nav-open' : ''}`}><button onClick={() => navigate('how')}>How it works</button><button onClick={() => navigate('security')}>Security</button><button onClick={() => navigate('use-cases')}>Use cases</button><button onClick={() => navigate('faq')}>FAQ</button><button onClick={() => navigate('contact')}>Contact us</button>{user && <button className="nav-text" onClick={() => navigate('dashboard')}>Dashboard</button>}</nav><div className="nav-actions">{user ? <div className="account-menu"><button className="account-trigger" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen(open => !open)}><span>{user.loginIdentifier || user.email || user.phone}</span><ChevronDown size={16}/></button>{accountMenuOpen && <div className="account-menu-panel" role="menu"><small>Signed in with</small><strong>{user.loginIdentifier || user.email || user.phone}</strong><button role="menuitem" onClick={logout}>Log out</button></div>}</div> : <><button className="nav-signin" onClick={() => navigate('login')}>Login</button><Button onClick={() => navigate('signup')}>Sign up <ArrowRight size={15}/></Button></>}</div><button className="mobile-toggle" aria-label="Toggle menu" onClick={() => setMobileOpen(!mobileOpen)}>{mobileOpen ? <X/> : <Menu/>}</button></div></header>;
+  const Header = () => <header className="topbar"><div className="nav-wrap"><Brand onClick={() => navigate('home')} /><nav className={`nav-links ${mobileOpen ? 'nav-open' : ''}`}><button onClick={() => navigate('how')}>How it works</button><button onClick={() => navigate('security')}>Security</button><button onClick={() => navigate('use-cases')}>Use cases</button><button onClick={() => navigate('faq')}>FAQ</button><button onClick={() => navigate('contact')}>Contact us</button>{user && <button className="nav-text" onClick={() => navigate('dashboard')}>Dashboard</button>}</nav><div className="nav-actions">{user ? <div className="account-menu"><button className="account-trigger" aria-haspopup="menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen(open => !open)}><span>{user.name || user.email || user.loginIdentifier || user.phone}</span><ChevronDown size={16}/></button>{accountMenuOpen && <div className="account-menu-panel" role="menu"><small>Signed in as</small><strong>{user.name || 'SecretVault user'}</strong>{user.email && <small>{user.email}</small>}<button role="menuitem" onClick={logout}>Log out</button></div>}</div> : <><button className="nav-signin" onClick={() => navigate('login')}>Login</button><Button onClick={() => navigate('signup')}>Sign up <ArrowRight size={15}/></Button></>}</div><button className="mobile-toggle" aria-label="Toggle menu" onClick={() => setMobileOpen(!mobileOpen)}>{mobileOpen ? <X/> : <Menu/>}</button></div></header>;
 
   return <>{view !== 'access' && <Header />}
     {view === 'home' && <>
@@ -341,6 +341,10 @@ function SharedSecretPage({ token }) {
     setError('');
     try {
       const payload = await vault.openShareLink(token, enteredPassword);
+      if (payload.passwordRequired) {
+        setNeedsPassword(true);
+        return;
+      }
       if (payload.fileBase64) {
         const bytes = Uint8Array.from(atob(payload.fileBase64), character => character.charCodeAt(0));
         const url = URL.createObjectURL(new Blob([bytes], { type: payload.file?.mimeType || 'application/octet-stream' }));
